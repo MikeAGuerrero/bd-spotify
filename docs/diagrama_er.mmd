@@ -1,0 +1,114 @@
+erDiagram
+    direction LR
+
+    countries {
+        char(2) country_code PK
+        varchar(80) country_name
+    }
+
+    subscriptions {
+        varchar(20) subscription_name PK
+        numeric monthly_price_mxn "NUMERIC(8,2); CHECK >= 0"
+        boolean has_ads
+    }
+
+    songs {
+        integer song_id PK
+        varchar(150) title
+        integer duration_seconds "CHECK > 0"
+        varchar(60) genre
+    }
+
+    artists {
+        varchar(10) artist_id PK
+        varchar(120) name
+        char(2) country_code FK
+    }
+
+    subscribers {
+        integer subscriber_id PK "IDENTITY BY DEFAULT"
+        varchar(255) subscriber_email UK
+        date registered_at
+        varchar(20) subscription_name FK
+    }
+
+    albums {
+        integer album_id PK
+        varchar(150) title
+        smallint release_year
+        varchar(255) cover_path
+        varchar(10) artist_id FK
+    }
+
+    profiles {
+        integer subscriber_id PK, FK
+        varchar(80) display_name
+        varchar(255) photo_path "NULL permitido"
+        char(2) country_code FK
+    }
+
+    libraries {
+        varchar(8) library_id PK
+        integer subscriber_id FK, UK
+    }
+
+    playlists {
+        integer playlist_id PK
+        varchar(120) name
+        date created_at
+        integer subscriber_id FK
+    }
+
+    song_artist {
+        integer song_id PK, FK
+        varchar(10) artist_id PK, FK
+        varchar(20) role
+    }
+
+    song_album {
+        integer album_id PK, FK
+        integer song_id PK, FK
+        integer track_number "CHECK > 0; UK con album_id"
+    }
+
+    playlist_song {
+        integer playlist_id PK, FK
+        integer song_id PK, FK
+        integer position "CHECK > 0; UK con playlist_id"
+        date added_at
+    }
+
+    library_song {
+        varchar(8) library_id PK, FK
+        integer song_id PK, FK
+    }
+
+    library_album {
+        varchar(8) library_id PK, FK
+        integer album_id PK, FK
+    }
+
+    subscriptions ||..o{ subscribers : tiene
+    subscribers ||--o| profiles : posee
+    subscribers ||..o| libraries : tiene
+    subscribers ||..o{ playlists : crea
+
+    countries ||..o{ profiles : clasifica
+    countries ||..o{ artists : clasifica
+
+    artists ||..o{ albums : publica
+
+    songs ||--o{ song_artist : acredita
+    artists ||--o{ song_artist : participa
+
+    albums ||--o{ song_album : contiene
+    songs ||--o{ song_album : pertenece
+
+    playlists ||--o{ playlist_song : contiene
+    songs ||--o{ playlist_song : aparece
+
+    libraries ||--o{ library_song : guarda
+    songs ||--o{ library_song : aparece
+
+    libraries ||--o{ library_album : guarda
+    albums ||--o{ library_album : aparece

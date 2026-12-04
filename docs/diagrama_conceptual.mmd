@@ -1,0 +1,27 @@
+erDiagram
+    direction LR
+
+    subscriptions ||..o{ subscribers : tiene
+    subscribers ||--|| profiles : posee
+    subscribers ||..|| libraries : tiene
+    subscribers ||..o{ playlists : crea
+
+    countries ||..o{ profiles : clasifica
+    countries ||..o{ artists : clasifica
+
+    artists ||..o{ albums : publica
+
+    songs ||--|{ song_artist : acredita
+    artists ||--o{ song_artist : participa
+
+    albums ||--|{ song_album : contiene
+    songs ||--o{ song_album : pertenece
+
+    playlists ||--o{ playlist_song : contiene
+    songs ||--o{ playlist_song : aparece
+
+    libraries ||--o{ library_song : guarda
+    songs ||--o{ library_song : aparece
+
+    libraries ||--o{ library_album : guarda
+    albums ||--o{ library_album : aparece
