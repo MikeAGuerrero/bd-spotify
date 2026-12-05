@@ -12,5 +12,115 @@ services:
       - ./tests.sql:/tests.sql:ro
       - datos:/var/lib/postgresql
 
+  kafka:
+    image: apache/kafka:4.1.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  producer:
+    build: .
+    command:
+      - /app/.venv/bin/python
+      - app_simulator/producer.py
+
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC}
+
+      INTERVAL_SECONDS: ${INTERVAL_SECONDS}
+      SKIP_RATE: ${SKIP_RATE}
+      DUPLICATE_RATE: ${DUPLICATE_RATE}
+      MAX_DUPLICATE_DELAY_SECONDS: ${MAX_DUPLICATE_DELAY_SECONDS}
+      MAX_PLAY_AGE_DAYS: ${MAX_PLAY_AGE_DAYS}
+
+    volumes:
+      - logs:/app/logs
+
+    depends_on:
+      - postgres
+      - kafka
+
+    restart: on-failure
+    stop_grace_period: 20s
+
+  consumer:
+    build: .
+
+    command:
+      - /app/.venv/bin/python
+      - ingestion/consumer.py
+
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC}
+      KAFKA_GROUP_ID: ingestion
+
+    volumes:
+      - crudo:/app/data
+      - logs:/app/logs
+
+    depends_on:
+      - kafka
+
+    restart: on-failure
+    stop_grace_period: 30s
+
+  processor:
+    build: .
+
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        umask 077
+
+        mkdir -p /app/logs
+
+        touch /etc/environment
+        chmod 600 /etc/environment
+
+        printenv | grep -E '^(POSTGRES|KAFKA)_' > /etc/environment
+
+        exec cron -f
+
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+
+      KAFKA_TOPIC: ${KAFKA_TOPIC}
+
+    volumes:
+      - crudo:/app/data
+      - logs:/app/logs
+
+    depends_on:
+      - postgres
+      - consumer
+
+    restart: on-failure
+
 volumes:
   datos:
+  logs:
+  crudo:

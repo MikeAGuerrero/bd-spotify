@@ -88,6 +88,18 @@ erDiagram
         integer album_id PK, FK
     }
 
+        subscriber_song_play {
+        INTEGER subscriber_id PK, FK
+        INTEGER song_id PK, FK
+        BIGINT num_rep "CHECK > 0"
+    }
+
+    song_daily_play {
+        INTEGER song_id PK, FK
+        DATE play_date PK
+        BIGINT num_rep "CHECK > 0"
+    }
+
     subscriptions ||..o{ subscribers : tiene
     subscribers ||--o| profiles : posee
     subscribers ||..o| libraries : tiene
@@ -112,3 +124,7 @@ erDiagram
 
     libraries ||--o{ library_album : guarda
     albums ||--o{ library_album : aparece
+
+    subscribers ||--o{ subscriber_song_play : listens
+    songs ||--o{ subscriber_song_play : played_by
+    songs ||--o{ song_daily_play : aggregates

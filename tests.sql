@@ -134,25 +134,90 @@ LEFT JOIN saved_albums AS sa
 ORDER BY u.subscriber_id;
 
 
--- ------------------------------------------------------------
--- Pregunta 5.
--- ¿Cuál es la canción más escuchada?
--- ------------------------------------------------------------
+-- ==========================================================
+-- A5. ¿Cuál es la canción más escuchada?
+-- ==========================================================
 
-\echo ''
-\echo 'PREGUNTA 5: Cancion mas escuchada'
+\echo 'A5. Cancion mas escuchada historicamente'
 
--- Esta pregunta no puede responderse con el modelo actual.
--- La base de datos no registra eventos ni conteos de
--- reproducciones de las canciones.
---
--- Las asociaciones en playlists y bibliotecas representan
--- canciones guardadas, no canciones reproducidas.
---
--- Para responder esta pregunta necesitamos información
--- sobre las reproducciones válidas de cada canción.
+SELECT
+    s.song_id,
+    s.title,
+    SUM(p.num_rep) AS total_reproducciones
+FROM song_daily_play p
+INNER JOIN songs s
+    ON s.song_id = p.song_id
+GROUP BY
+    s.song_id,
+    s.title
+ORDER BY
+    total_reproducciones DESC,
+    s.song_id ASC
+LIMIT 1;
 
-\echo 'No disponible: faltan datos de reproducciones.'
+-- ==========================================================
+-- A6. Top 100 de la ultima semana completa en UTC
+-- ==========================================================
+
+\echo 'A6. Top 100 semanal'
+
+WITH limites AS (
+    SELECT
+        DATE_TRUNC(
+            'week',
+            CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+        )::DATE AS lunes_actual
+)
+SELECT
+    s.song_id,
+    s.title,
+    SUM(p.num_rep) AS total_reproducciones
+FROM song_daily_play p
+INNER JOIN songs s
+    ON s.song_id = p.song_id
+CROSS JOIN limites l
+WHERE p.play_date >= l.lunes_actual - 7
+  AND p.play_date < l.lunes_actual
+GROUP BY
+    s.song_id,
+    s.title
+ORDER BY
+    total_reproducciones DESC,
+    s.song_id ASC
+LIMIT 100;
+
+
+-- ==========================================================
+-- A7. Top 20 historico de un suscriptor
+-- ==========================================================
+
+\echo 'A7. Top 20 personal'
+
+-- Utilizar el suscriptor indicado al ejecutar psql.
+-- Si no se indica ninguno, elegir el primer ID existente.
+
+\if :{?top_subscriber_id}
+    \echo 'Utilizando el suscriptor indicado'
+\else
+    SELECT MIN(subscriber_id) AS top_subscriber_id
+    FROM subscribers
+    \gset
+\endif
+
+\echo 'Subscriber ID:' :top_subscriber_id
+
+SELECT
+    s.song_id,
+    s.title,
+    p.num_rep AS total_reproducciones
+FROM subscriber_song_play p
+INNER JOIN songs s
+    ON s.song_id = p.song_id
+WHERE p.subscriber_id = :top_subscriber_id
+ORDER BY
+    total_reproducciones DESC,
+    s.song_id ASC
+LIMIT 20;
 
 
 -- ============================================================
@@ -957,6 +1022,11 @@ DELETE FROM profiles
 WHERE subscriber_id = :elim_subscriber_id;
 
 
+-- Eliminar el historial personal del suscriptor.
+DELETE FROM subscriber_song_play
+WHERE subscriber_id = :elim_subscriber_id;
+
+
 -- 7. Eliminar finalmente al suscriptor.
 DELETE FROM subscribers
 WHERE subscriber_id = :elim_subscriber_id;
@@ -992,6 +1062,172 @@ FROM estado_eliminacion
     END;
     $$;
 \endif
+
+
+-- ==========================================================
+-- C5. Eliminacion de un suscriptor con reproducciones
+-- ==========================================================
+
+\echo 'C5. Eliminacion con historial de reproducciones'
+
+BEGIN;
+
+DO $$
+DECLARE
+
+    v_subscriber_id INTEGER;
+    v_song_id INTEGER;
+    v_play_date DATE;
+
+    v_daily_before BIGINT;
+    v_daily_after BIGINT;
+
+BEGIN
+
+    -- Seleccionar una cancion existente.
+    SELECT song_id
+    INTO STRICT v_song_id
+    FROM songs
+    ORDER BY song_id
+    LIMIT 1;
+
+    -- Seleccionar un dia de la semana anterior.
+    v_play_date := DATE_TRUNC(
+        'week',
+        CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+    )::DATE - 7;
+
+    -- Crear un suscriptor temporal.
+    INSERT INTO subscribers (
+        subscriber_email,
+        registered_at,
+        subscription_name
+    )
+    SELECT
+        FORMAT(
+            'test-t4-%s@example.invalid',
+            PG_BACKEND_PID()
+        ),
+        CURRENT_DATE,
+        subscription_name
+    FROM subscriptions
+    ORDER BY subscription_name
+    LIMIT 1
+    RETURNING subscriber_id
+    INTO v_subscriber_id;
+
+    -- Simular tres reproducciones del suscriptor.
+    INSERT INTO subscriber_song_play (
+        subscriber_id,
+        song_id,
+        num_rep
+    )
+    VALUES (
+        v_subscriber_id,
+        v_song_id,
+        3
+    );
+
+    -- Agregar sus tres reproducciones al historial diario.
+    INSERT INTO song_daily_play (
+        song_id,
+        play_date,
+        num_rep
+    )
+    VALUES (
+        v_song_id,
+        v_play_date,
+        3
+    )
+    ON CONFLICT (song_id, play_date)
+    DO UPDATE SET
+        num_rep = song_daily_play.num_rep
+                  + EXCLUDED.num_rep;
+
+    SELECT num_rep
+    INTO STRICT v_daily_before
+    FROM song_daily_play
+    WHERE song_id = v_song_id
+      AND play_date = v_play_date;
+
+
+    -- ------------------------------------------------------
+    -- C5.1. Intento de eliminacion directa.
+    -- ------------------------------------------------------
+
+    BEGIN
+
+        DELETE FROM subscribers
+        WHERE subscriber_id = v_subscriber_id;
+
+        RAISE EXCEPTION
+            'FAIL C5.1: La FK no impidio la eliminacion';
+
+    EXCEPTION
+        WHEN foreign_key_violation THEN
+
+            RAISE NOTICE
+                'PASS C5.1: La FK protege al suscriptor';
+
+    END;
+
+
+    -- ------------------------------------------------------
+    -- C5.2. Eliminacion en el orden correcto.
+    -- ------------------------------------------------------
+
+    DELETE FROM subscriber_song_play
+    WHERE subscriber_id = v_subscriber_id;
+
+    DELETE FROM subscribers
+    WHERE subscriber_id = v_subscriber_id;
+
+    IF EXISTS (
+        SELECT 1
+        FROM subscribers
+        WHERE subscriber_id = v_subscriber_id
+    ) OR EXISTS (
+        SELECT 1
+        FROM subscriber_song_play
+        WHERE subscriber_id = v_subscriber_id
+    ) THEN
+
+        RAISE EXCEPTION
+            'FAIL C5.2: Eliminacion incompleta';
+
+    END IF;
+
+    RAISE NOTICE
+        'PASS C5.2: Suscriptor e historial eliminados';
+
+
+    -- ------------------------------------------------------
+    -- C5.3. Conservacion del historial global.
+    -- ------------------------------------------------------
+
+    SELECT num_rep
+    INTO STRICT v_daily_after
+    FROM song_daily_play
+    WHERE song_id = v_song_id
+      AND play_date = v_play_date;
+
+    IF v_daily_after IS DISTINCT FROM v_daily_before THEN
+
+        RAISE EXCEPTION
+            'FAIL C5.3: El conteo diario fue alterado';
+
+    END IF;
+
+    RAISE NOTICE
+        'PASS C5.3: Historial global conservado';
+
+    RAISE NOTICE
+        'PASS C5: Todas las validaciones aprobadas';
+
+END $$;
+
+-- Revertir todos los datos sinteticos de esta prueba.
+ROLLBACK;
 
 
 -- ============================================================

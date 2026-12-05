@@ -1,2 +1,15 @@
-# Credenciales y variables de entorno
+# Credenciales locales
 .env
+
+# Entorno virtual de Python
+.venv/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+
+# Archivos de registro
+*.log
+
+# Caché de pruebas
+.pytest_cache/

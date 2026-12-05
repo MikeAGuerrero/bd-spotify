@@ -1,0 +1,2 @@
+# minuto hora dia-del-mes mes dia-de-la-semana comando
+*/5 * * * * /app/.venv/bin/python /app/ingestion/processor.py >> /app/logs/processor-cron.log 2>&1
